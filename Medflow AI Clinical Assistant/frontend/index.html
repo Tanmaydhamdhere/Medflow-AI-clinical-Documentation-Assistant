@@ -1,0 +1,1112 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MedFlow – AI Clinical Documentation Assistant</title>
+  <meta name="description" content="AI-powered clinical documentation system utilizing Google Gemini 2.5 Flash Lite for multi-specialty SOAP notes, ICD-10 coding, digital prescriptions, and FHIR interoperability.">
+  
+  <!-- Modern Typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Outfit:wght@500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Chart.js for Admin Analytics -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <!-- Application Stylesheet -->
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+
+  <!-- Top App Header -->
+  <header class="app-header">
+    <div class="brand-container">
+      <div class="brand-logo">
+        <i data-lucide="activity"></i>
+      </div>
+      <div class="brand-info">
+        <h1>MedFlow <span class="brand-badge">Gemini 2.5 Flash Lite</span></h1>
+        <p>Intelligent Clinical Documentation & Ambient EMR Assistant</p>
+      </div>
+    </div>
+
+    <!-- Role-Based Navigation Switcher -->
+    <nav class="role-nav" aria-label="Role Switcher">
+      <button class="role-btn active" data-role="doctor" id="roleDoctorBtn">
+        <i data-lucide="stethoscope"></i> Doctor View
+      </button>
+      <button class="role-btn" data-role="history" id="roleHistoryBtn">
+        <i data-lucide="book-open"></i> Patient Catalog
+      </button>
+      <button class="role-btn" data-role="nurse" id="roleNurseBtn">
+        <i data-lucide="heart-pulse"></i> Nurse Triage
+      </button>
+      <button class="role-btn" data-role="admin" id="roleAdminBtn">
+        <i data-lucide="bar-chart-3"></i> Clinic Admin
+      </button>
+    </nav>
+
+    <!-- Header Quick Actions -->
+    <div class="header-actions">
+      <button class="btn-primary" id="btnOpenNewPatientModal" title="Register New Patient">
+        <i data-lucide="user-plus"></i> New Patient
+      </button>
+      <button class="btn-outline" id="btnExportFhir" title="Export FHIR R4 Bundle">
+        <i data-lucide="share-2"></i> FHIR R4
+      </button>
+      <a href="/api/postman-collection" class="btn-outline" id="btnPostman" download title="Download Postman Collection">
+        <i data-lucide="code"></i> Postman
+      </a>
+      <button class="btn-icon" id="btnOpenSettings" title="Gemini API & Model Settings">
+        <i data-lucide="settings"></i>
+      </button>
+      <button class="btn-icon" id="themeToggle" title="Toggle Light/Dark Theme">
+        <i data-lucide="sun"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Content Container -->
+  <main class="main-container">
+
+    <!-- ========================================== -->
+    <!-- 1. DOCTOR CONSOLE VIEW                     -->
+    <!-- ========================================== -->
+    <section class="view-section active" id="doctorView">
+      
+      <!-- Specialty Selection Bar -->
+      <div class="glass-card" style="padding: 0.85rem 1.25rem; margin-bottom: 1.25rem;">
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:0.5rem;">
+          <span style="font-size:0.78rem; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.05em;">
+            Select Medical Specialization Template:
+          </span>
+          <span style="font-size:0.75rem; color:var(--primary); font-weight:600;">
+            ✓ Specialization-Specific Prompt Engineering Active
+          </span>
+        </div>
+        <div class="specialty-selector-scroll" id="specialtyList">
+          <!-- Populated dynamically by app.js -->
+        </div>
+      </div>
+
+      <!-- Split Screen Grid -->
+      <div class="doctor-grid">
+        
+        <!-- Left Column: Audio Capture, Patient Info, Dialogue -->
+        <div class="doctor-left-col">
+          
+          <!-- Patient Context Card -->
+          <div class="glass-card" id="patientCard">
+            <!-- Populated dynamically by app.js -->
+          </div>
+
+          <!-- Ambient Audio Recorder Panel -->
+          <div class="audio-recorder-panel">
+            <div class="recorder-status-row">
+              <span class="recorder-status-badge" id="recorderStatusBadge">
+                <span class="pulse-dot" style="background:#10B981;"></span> Ambient Mic Standby
+              </span>
+              <span class="timer-display" id="recordTimer">00:00</span>
+            </div>
+
+            <div class="waveform-canvas-container">
+              <canvas id="waveformCanvas" width="400" height="60"></canvas>
+            </div>
+
+            <div class="recorder-controls">
+              <button class="btn-record" id="btnRecord">
+                <i data-lucide="mic"></i> Record Ambient Voice
+              </button>
+            </div>
+          </div>
+
+          <!-- Clinical Conversation Dialogue Input & Diarization -->
+          <div class="glass-card">
+            <div class="card-header">
+              <h2 class="card-title"><i data-lucide="message-square"></i> Clinical Dialogue Stream</h2>
+              <span style="font-size:0.72rem; color:var(--text-dim);">Live or Sample Input</span>
+            </div>
+
+            <textarea 
+              id="rawConversationInput" 
+              class="form-control" 
+              rows="6" 
+              placeholder="Record audio or select a medical specialty above to load pre-recorded doctor-patient dialogue..."
+              style="font-family:var(--font-sans); font-size:0.85rem; line-height:1.5; resize:vertical; margin-bottom:0.85rem;"
+            ></textarea>
+
+            <!-- AI Pipeline Step Progress Indicator (Hidden by default) -->
+            <div id="pipelineProgress" style="display:none; margin-bottom:1rem;">
+              <div class="pipeline-steps">
+                <div class="step-item" id="step1">
+                  <div class="step-bubble">1</div>
+                  <div class="step-label">Diarize</div>
+                </div>
+                <div class="step-item" id="step2">
+                  <div class="step-bubble">2</div>
+                  <div class="step-label">SOAP</div>
+                </div>
+                <div class="step-item" id="step3">
+                  <div class="step-bubble">3</div>
+                  <div class="step-label">ICD-10</div>
+                </div>
+                <div class="step-item" id="step4">
+                  <div class="step-bubble">4</div>
+                  <div class="step-label">Rx Plan</div>
+                </div>
+              </div>
+            </div>
+
+            <button class="btn-primary" id="btnGenerateNotes" style="width:100%; justify-content:center; padding:0.75rem;">
+              <i data-lucide="sparkles"></i> ✨ Generate Clinical Notes (Gemini 2.5 Flash Lite)
+            </button>
+
+            <!-- Diarized & Entity Tagged Turns -->
+            <div style="margin-top:1.25rem;">
+              <h3 style="font-size:0.82rem; font-weight:700; color:var(--text-muted); margin-bottom:0.5rem; text-transform:uppercase;">
+                Diarized Conversation Transcript:
+              </h3>
+              <div class="transcript-chat-container" id="transcriptContainer">
+                <p style="color:var(--text-dim); font-size:0.85rem; text-align:center; padding:1.5rem;">
+                  Generate notes to view speaker diarization and tagged clinical entities.
+                </p>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Right Column: Interactive Workstation (SOAP, ICD-10, Prescription, Treatment) -->
+        <div class="doctor-right-col">
+          
+          <div class="glass-card" style="padding:1.5rem;">
+            
+            <!-- Workstation Tabs -->
+            <div class="tab-navigation">
+              <button class="tab-btn active" data-tab="soap" id="tabSoap">
+                <i data-lucide="file-text"></i> SOAP Notes
+              </button>
+              <button class="tab-btn" data-tab="icd" id="tabIcd">
+                <i data-lucide="tag"></i> ICD-10 Codification
+              </button>
+              <button class="tab-btn" data-tab="rx" id="tabRx">
+                <i data-lucide="pill"></i> Digital Prescription
+              </button>
+              <button class="tab-btn" data-tab="treatment" id="tabTreatment">
+                <i data-lucide="shield-alert"></i> Treatment & Safety
+              </button>
+            </div>
+
+            <!-- Tab 1: SOAP Notes -->
+            <div class="tab-content-panel active" id="soapTab">
+              
+              <!-- Subjective Section -->
+              <div class="soap-section-card">
+                <div class="soap-title-bar">
+                  <div style="display:flex; align-items:center;">
+                    <span class="soap-letter-badge badge-s">S</span>
+                    <h3 style="font-size:0.95rem; font-weight:700;">Subjective</h3>
+                  </div>
+                </div>
+                <div class="soap-content-body" id="soapSubjective">
+                  <p style="color:var(--text-dim);">Awaiting consultation processing...</p>
+                </div>
+              </div>
+
+              <!-- Objective Section -->
+              <div class="soap-section-card">
+                <div class="soap-title-bar">
+                  <div style="display:flex; align-items:center;">
+                    <span class="soap-letter-badge badge-o">O</span>
+                    <h3 style="font-size:0.95rem; font-weight:700;">Objective</h3>
+                  </div>
+                </div>
+                <div class="soap-content-body" id="soapObjective">
+                  <p style="color:var(--text-dim);">Awaiting physical exam & diagnostic synthesis...</p>
+                </div>
+              </div>
+
+              <!-- Assessment Section -->
+              <div class="soap-section-card">
+                <div class="soap-title-bar">
+                  <div style="display:flex; align-items:center;">
+                    <span class="soap-letter-badge badge-a">A</span>
+                    <h3 style="font-size:0.95rem; font-weight:700;">Assessment</h3>
+                  </div>
+                </div>
+                <div class="soap-content-body" id="soapAssessment">
+                  <p style="color:var(--text-dim);">Awaiting clinical diagnosis...</p>
+                </div>
+              </div>
+
+              <!-- Plan Section -->
+              <div class="soap-section-card">
+                <div class="soap-title-bar">
+                  <div style="display:flex; align-items:center;">
+                    <span class="soap-letter-badge badge-p">P</span>
+                    <h3 style="font-size:0.95rem; font-weight:700;">Plan</h3>
+                  </div>
+                </div>
+                <div class="soap-content-body" id="soapPlan">
+                  <p style="color:var(--text-dim);">Awaiting treatment regimen...</p>
+                </div>
+              </div>
+
+            </div>
+
+            <!-- Tab 2: ICD-10 Codification -->
+            <div class="tab-content-panel" id="icdTab">
+              <div class="card-header" style="margin-bottom:1rem;">
+                <div>
+                  <h3 class="card-title"><i data-lucide="tag"></i> Automated ICD-10-CM Mapping</h3>
+                  <p style="font-size:0.75rem; color:var(--text-muted); margin-top:0.2rem;">
+                    Mapped from subjective history and physician clinical assessment
+                  </p>
+                </div>
+              </div>
+              <div class="icd-code-grid" id="icdGrid">
+                <p style="color:var(--text-dim);">No ICD-10 diagnostic codes extracted yet.</p>
+              </div>
+            </div>
+
+            <!-- Tab 3: Digital Prescription & Pharmacological Orders -->
+            <div class="tab-content-panel" id="rxTab">
+              <div class="prescription-container">
+                <div class="rx-header-banner">
+                  <div>
+                    <div class="rx-symbol">℞</div>
+                    <div style="font-size:0.95rem; font-weight:700; color:var(--text-main);">
+                      MedFlow Premier Health Center
+                    </div>
+                    <div style="font-size:0.75rem; color:var(--text-muted);">
+                      Attending Physician: Dr. Elena Rostova, MD (Lic: MD-948210-CA)
+                    </div>
+                  </div>
+                  <div style="text-align:right;">
+                    <span class="brand-badge" style="background:rgba(16,185,129,0.15); color:var(--primary);">
+                      ✓ Drug-Allergy Screen Passed
+                    </span>
+                  </div>
+                </div>
+
+                <table class="rx-table">
+                  <thead>
+                    <tr>
+                      <th>Medication & Form</th>
+                      <th>Frequency</th>
+                      <th>Duration</th>
+                      <th>Clinical Instructions & Warnings</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rxTableBody">
+                    <tr>
+                      <td colspan="4" style="text-align:center; color:var(--text-dim); padding:2rem;">
+                        No active prescription items generated yet.
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <!-- Prescription Digital Signature Box -->
+                <div class="rx-sig-box" id="rxSigBox">
+                  <div style="font-size:0.85rem; color:var(--accent-amber);">
+                    ⏳ Pending Attending Physician Digital Signature
+                  </div>
+                </div>
+
+                <div style="margin-top:1.25rem; display:flex; justify-content:flex-end; gap:0.75rem;">
+                  <button class="btn-outline" onclick="window.print()" title="Print Clinical Summary">
+                    <i data-lucide="printer"></i> Print Summary
+                  </button>
+                  <button class="btn-primary" id="btnSignRx">
+                    <i data-lucide="check-circle"></i> 1-Click Digital Sign-Off (SHA-256)
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 4: Treatment & Red Flag Safety -->
+            <div class="tab-content-panel" id="treatmentTab">
+              <div id="treatmentPlanBody">
+                <p style="color:var(--text-dim); text-align:center; padding:2rem;">
+                  Generate clinical documentation to review patient counseling and safety guidelines.
+                </p>
+              </div>
+            </div>
+
+          </div>
+
+        </div>
+
+      </div>
+
+    </section>
+
+    <!-- ========================================== -->
+    <!-- 2. PATIENT HISTORY & CATALOG VIEW         -->
+    <!-- ========================================== -->
+    <section class="view-section" id="historyView">
+      <div class="patient-catalog-layout">
+        
+        <!-- Left Column: Patient Directory & Search Filter -->
+        <div class="catalog-sidebar">
+          <div class="glass-card" style="padding:1.25rem;">
+            <div class="card-header" style="margin-bottom:0.75rem;">
+              <h2 class="card-title"><i data-lucide="book-user"></i> Patient Directory</h2>
+              <span class="brand-badge" id="catalogCountBadge">10 Patients</span>
+            </div>
+
+            <!-- Search Input Bar -->
+            <div class="catalog-search-wrap">
+              <i data-lucide="search" class="search-icon"></i>
+              <input 
+                type="text" 
+                id="catalogSearchInput" 
+                class="form-control catalog-search-input" 
+                placeholder="Search by name, MRN, condition..."
+              >
+            </div>
+
+            <!-- Filter Pills -->
+            <div class="catalog-filter-row" id="catalogFilterRow">
+              <button class="filter-pill active" data-filter="all">All</button>
+              <button class="filter-pill" data-filter="Cardiology">Cardiology</button>
+              <button class="filter-pill" data-filter="Pediatrics">Pediatrics</button>
+              <button class="filter-pill" data-filter="General Medicine">General Med</button>
+              <button class="filter-pill" data-filter="Psychiatry">Psychiatry</button>
+              <button class="filter-pill" data-filter="Dermatology">Dermatology</button>
+            </div>
+
+            <!-- Patient List Roster -->
+            <div class="patient-roster-scroll" id="patientCatalogList">
+              <!-- Rendered dynamically by app.js -->
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: Longitudinal Patient Chart & Medical Record -->
+        <div class="catalog-main-chart">
+          <div class="glass-card" style="padding:1.5rem;" id="patientHistoryChart">
+            
+            <!-- Patient Header Banner -->
+            <div class="patient-history-header" id="historyHeaderBanner">
+              <!-- Rendered dynamically by app.js -->
+            </div>
+
+            <!-- Longitudinal History Tabs -->
+            <div class="tab-navigation history-tabs" style="margin-top:1.25rem;">
+              <button class="tab-btn active" data-htab="encounters" id="htabEncountersBtn">
+                <i data-lucide="calendar"></i> Past Consultations <span class="tab-count-badge" id="badgeEncCount">0</span>
+              </button>
+              <button class="tab-btn" data-htab="problems" id="htabProblemsBtn">
+                <i data-lucide="activity-square"></i> Problem List <span class="tab-count-badge" id="badgeProbCount">0</span>
+              </button>
+              <button class="tab-btn" data-htab="medications" id="htabMedsBtn">
+                <i data-lucide="pill"></i> Medication Ledger <span class="tab-count-badge" id="badgeMedCount">0</span>
+              </button>
+              <button class="tab-btn" data-htab="allergies" id="htabAllergiesBtn">
+                <i data-lucide="shield-alert"></i> Allergies & Alerts <span class="tab-count-badge" id="badgeAllergyCount">0</span>
+              </button>
+              <button class="tab-btn" data-htab="vitals" id="htabVitalsBtn">
+                <i data-lucide="heart-pulse"></i> Vitals History
+              </button>
+              <button class="tab-btn" data-htab="social" id="htabSocialBtn">
+                <i data-lucide="dna"></i> Surgical & Family
+              </button>
+            </div>
+
+            <!-- 1. Past Encounters Timeline Panel -->
+            <div class="htab-panel active" id="htabEncounters">
+              <div class="history-timeline-container" id="historyTimelineList">
+                <!-- Populated dynamically -->
+              </div>
+            </div>
+
+            <!-- 2. Problem List & Diagnoses Panel -->
+            <div class="htab-panel" id="htabProblems">
+              <div class="card-header" style="margin-bottom:1rem;">
+                <div>
+                  <h3 class="card-title"><i data-lucide="list-tree"></i> Active & Historical Problem List</h3>
+                  <p style="font-size:0.75rem; color:var(--text-muted); margin-top:0.2rem;">
+                    Longitudinal diagnostic tracking codified with ICD-10-CM standards
+                  </p>
+                </div>
+                <button class="btn-outline btn-sm" id="btnAddConditionBtn">
+                  <i data-lucide="plus"></i> Add Condition
+                </button>
+              </div>
+              <div class="data-table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Diagnosis / Condition</th>
+                      <th>ICD-10</th>
+                      <th>Onset / Diagnosed</th>
+                      <th>Clinical Status</th>
+                      <th>Clinical Notes & Progress</th>
+                    </tr>
+                  </thead>
+                  <tbody id="problemListTableBody">
+                    <!-- Populated dynamically -->
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- 3. Medication Ledger Panel -->
+            <div class="htab-panel" id="htabMedications">
+              <div class="card-header" style="margin-bottom:1rem;">
+                <div>
+                  <h3 class="card-title"><i data-lucide="tablets"></i> Longitudinal Medication Ledger</h3>
+                  <p style="font-size:0.75rem; color:var(--text-muted); margin-top:0.2rem;">
+                    Active pharmacotherapy, dosing schedules, and discontinued regimens
+                  </p>
+                </div>
+                <button class="btn-outline btn-sm" id="btnAddMedicationBtn">
+                  <i data-lucide="plus"></i> Add Medication
+                </button>
+              </div>
+              <div class="meds-ledger-grid" id="medsLedgerList">
+                <!-- Populated dynamically -->
+              </div>
+            </div>
+
+            <!-- 4. Allergies & Alerts Panel -->
+            <div class="htab-panel" id="htabAllergies">
+              <div class="card-header" style="margin-bottom:1rem;">
+                <div>
+                  <h3 class="card-title"><i data-lucide="alert-octagon"></i> Allergies & Adverse Drug Reactions</h3>
+                  <p style="font-size:0.75rem; color:var(--text-muted); margin-top:0.2rem;">
+                    Verified immunological sensitivities with severity stratification
+                  </p>
+                </div>
+                <button class="btn-outline btn-sm" id="btnAddAllergyBtn">
+                  <i data-lucide="plus"></i> Add Allergy
+                </button>
+              </div>
+              <div class="allergies-cards-grid" id="allergiesCardsList">
+                <!-- Populated dynamically -->
+              </div>
+            </div>
+
+            <!-- 5. Biometric Vitals History Panel -->
+            <div class="htab-panel" id="htabVitals">
+              <div class="card-header" style="margin-bottom:1rem;">
+                <div>
+                  <h3 class="card-title"><i data-lucide="line-chart"></i> Longitudinal Biometric Vitals Log</h3>
+                  <p style="font-size:0.75rem; color:var(--text-muted); margin-top:0.2rem;">
+                    Chronological readings captured during doctor consultations and nurse triage intake
+                  </p>
+                </div>
+              </div>
+              <div class="data-table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Date & Time</th>
+                      <th>Blood Pressure</th>
+                      <th>Heart Rate</th>
+                      <th>SpO2</th>
+                      <th>Temp</th>
+                      <th>BMI</th>
+                      <th>Recorded By</th>
+                      <th>Encounter Context</th>
+                    </tr>
+                  </thead>
+                  <tbody id="vitalsHistoryTableBody">
+                    <!-- Populated dynamically -->
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- 6. Surgical & Family History Panel -->
+            <div class="htab-panel" id="htabSocial">
+              <div class="social-history-grid">
+                
+                <!-- Surgical Procedures -->
+                <div class="glass-card" style="margin-bottom:1rem;">
+                  <h3 class="card-title" style="margin-bottom:0.75rem; color:var(--primary);">
+                    <i data-lucide="scissors"></i> Past Surgical History & Procedures
+                  </h3>
+                  <div id="surgicalHistoryBody">
+                    <!-- Populated dynamically -->
+                  </div>
+                </div>
+
+                <!-- Family Hereditary History -->
+                <div class="glass-card" style="margin-bottom:1rem;">
+                  <h3 class="card-title" style="margin-bottom:0.75rem; color:var(--secondary);">
+                    <i data-lucide="users"></i> Family Health & Hereditary Disease History
+                  </h3>
+                  <div id="familyHistoryBody">
+                    <!-- Populated dynamically -->
+                  </div>
+                </div>
+
+                <!-- Social & Immunization -->
+                <div class="glass-card">
+                  <h3 class="card-title" style="margin-bottom:0.75rem; color:var(--accent-indigo);">
+                    <i data-lucide="shield-check"></i> Social History & Immunization Status
+                  </h3>
+                  <div id="socialHistoryBody">
+                    <!-- Populated dynamically -->
+                  </div>
+                </div>
+
+              </div>
+            </div>
+
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- 3. NURSE TRIAGE STATION VIEW               -->
+    <!-- ========================================== -->
+    <section class="view-section" id="nurseView">
+      <div class="triage-grid">
+        
+        <!-- Nurse Vitals Intake Form -->
+        <div class="glass-card">
+          <div class="card-header">
+            <h2 class="card-title"><i data-lucide="heart-pulse"></i> Pre-Consultation Patient Triage & Vitals</h2>
+            <span class="brand-badge">Intake Station #2</span>
+          </div>
+
+          <form id="nurseTriageForm">
+            <div class="form-group">
+              <label class="form-label" for="triagePatientSelect">Select Patient</label>
+              <select class="form-control" id="triagePatientSelect">
+                <option value="pat-001">Robert Vance (MRN-849201) - 58M</option>
+                <option value="pat-002">Maya Lin (Pediatric) (MRN-312984) - 7F</option>
+                <option value="pat-003">David Miller (MRN-572019) - 29M</option>
+                <option value="pat-004">Eleanor Thorne (MRN-621804) - 64F</option>
+                <option value="pat-005">Sophia Bennett (MRN-902341) - 34F</option>
+                <option value="pat-006">Marcus Aurelius Diaz (MRN-419823) - 42M</option>
+              </select>
+            </div>
+
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.85rem;">
+              <div class="form-group">
+                <label class="form-label" for="triageBpSys">Systolic BP (mmHg)</label>
+                <input type="number" class="form-control" id="triageBpSys" value="146" min="60" max="250">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="triageBpDia">Diastolic BP (mmHg)</label>
+                <input type="number" class="form-control" id="triageBpDia" value="92" min="40" max="150">
+              </div>
+            </div>
+
+            <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:0.85rem;">
+              <div class="form-group">
+                <label class="form-label" for="triagePulse">Heart Rate (BPM)</label>
+                <input type="number" class="form-control" id="triagePulse" value="82">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="triageSpo2">SpO2 (%)</label>
+                <input type="number" step="0.1" class="form-control" id="triageSpo2" value="98.0">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="triageTemp">Temp (°C)</label>
+                <input type="number" step="0.1" class="form-control" id="triageTemp" value="36.7">
+              </div>
+            </div>
+
+            <!-- Pain Score Selector 0-10 -->
+            <div class="form-group">
+              <label class="form-label">Visual Pain Rating Scale (0 - 10)</label>
+              <input type="hidden" id="triagePainScore" value="2">
+              <div class="pain-scale-selector">
+                <button type="button" class="pain-num-btn" data-score="0">0 😀</button>
+                <button type="button" class="pain-num-btn" data-score="2" class="active">2 🙂</button>
+                <button type="button" class="pain-num-btn" data-score="4">4 😐</button>
+                <button type="button" class="pain-num-btn" data-score="6">6 🙁</button>
+                <button type="button" class="pain-num-btn" data-score="8">8 😣</button>
+                <button type="button" class="pain-num-btn" data-score="10">10 😭</button>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="triageNotes">Nurse Triage Observations</label>
+              <textarea class="form-control" id="triageNotes" rows="3">Patient reports central chest tightness when walking stairs. Ambulatory, oriented x3. Alert physician of elevated systolic BP.</textarea>
+            </div>
+
+            <button type="submit" class="btn-primary" style="width:100%; justify-content:center;">
+              <i data-lucide="check"></i> Submit Vitals & Push to Doctor Queue
+            </button>
+          </form>
+        </div>
+
+        <!-- Triage Queue & Patient List -->
+        <div class="glass-card">
+          <div class="card-header">
+            <h2 class="card-title"><i data-lucide="users"></i> Active Clinic Encounter Queue</h2>
+            <span style="font-size:0.75rem; color:var(--text-muted);">6 Patients Scheduled Today</span>
+          </div>
+
+          <div class="data-table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Patient</th>
+                  <th>Age/Sex</th>
+                  <th>Allergies</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Robert Vance</strong><br><span style="font-size:0.72rem; color:var(--text-dim);">MRN-849201</span></td>
+                  <td>58 / M</td>
+                  <td><span class="entity-pill entity-symptom">Sulfa</span></td>
+                  <td><span class="brand-badge" style="background:rgba(59,130,246,0.15); color:#60A5FA;">With Doctor</span></td>
+                </tr>
+                <tr>
+                  <td><strong>Maya Lin</strong><br><span style="font-size:0.72rem; color:var(--text-dim);">MRN-312984</span></td>
+                  <td>7 / F</td>
+                  <td><span class="entity-pill entity-symptom">Peanuts</span></td>
+                  <td><span class="brand-badge" style="background:rgba(245,158,11,0.15); color:#FBBF24;">Triage Ready</span></td>
+                </tr>
+                <tr>
+                  <td><strong>David Miller</strong><br><span style="font-size:0.72rem; color:var(--text-dim);">MRN-572019</span></td>
+                  <td>29 / M</td>
+                  <td><span style="font-size:0.75rem; color:var(--text-muted);">NKDA</span></td>
+                  <td><span class="brand-badge" style="background:rgba(16,185,129,0.15); color:var(--primary);">Checked In</span></td>
+                </tr>
+                <tr>
+                  <td><strong>Eleanor Thorne</strong><br><span style="font-size:0.72rem; color:var(--text-dim);">MRN-621804</span></td>
+                  <td>64 / F</td>
+                  <td><span class="entity-pill entity-symptom">Penicillin</span></td>
+                  <td><span class="brand-badge" style="background:rgba(16,185,129,0.15); color:var(--primary);">Checked In</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- 3. CLINIC ADMINISTRATOR DASHBOARD          -->
+    <!-- ========================================== -->
+    <section class="view-section" id="adminView">
+      
+      <!-- High-Level KPI Summary -->
+      <div class="kpi-row">
+        <div class="kpi-card">
+          <div class="kpi-icon" style="background:rgba(16,185,129,0.15); color:var(--primary);">
+            <i data-lucide="check-circle-2"></i>
+          </div>
+          <div>
+            <div class="kpi-val" id="kpiTotalEncounters">18</div>
+            <div class="kpi-title">Total Consultations</div>
+          </div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-icon" style="background:rgba(6,182,212,0.15); color:var(--secondary);">
+            <i data-lucide="clock"></i>
+          </div>
+          <div>
+            <div class="kpi-val" id="kpiTimeSaved">22.4 hrs</div>
+            <div class="kpi-title">Physician Hours Saved</div>
+          </div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-icon" style="background:rgba(99,102,241,0.15); color:var(--accent-indigo);">
+            <i data-lucide="zap"></i>
+          </div>
+          <div>
+            <div class="kpi-val" id="kpiAvgSpeedup">1.4 sec</div>
+            <div class="kpi-title">Avg AI Generation Speed</div>
+          </div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-icon" style="background:rgba(245,158,11,0.15); color:var(--accent-amber);">
+            <i data-lucide="shield-check"></i>
+          </div>
+          <div>
+            <div class="kpi-val" id="kpiCompliance">99.1%</div>
+            <div class="kpi-title">Billing & Coding Accuracy</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Admin Charts Grid -->
+      <div class="admin-charts-grid">
+        <div class="glass-card">
+          <div class="card-header">
+            <h3 class="card-title"><i data-lucide="pie-chart"></i> Consultations by Medical Specialty</h3>
+          </div>
+          <div style="height:260px; display:flex; align-items:center; justify-content:center;">
+            <canvas id="specialtyChart"></canvas>
+          </div>
+        </div>
+
+        <div class="glass-card">
+          <div class="card-header">
+            <h3 class="card-title"><i data-lucide="trending-up"></i> Weekly Volume vs Time Saved</h3>
+          </div>
+          <div style="height:260px;">
+            <canvas id="volumeChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Audit Trail & EMR Log Table -->
+      <div class="glass-card">
+        <div class="card-header">
+          <h3 class="card-title"><i data-lucide="shield"></i> EMR System Security & Documentation Audit Trail</h3>
+          <span class="brand-badge">HIPAA Compliant Log</span>
+        </div>
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Timestamp</th>
+                <th>Action</th>
+                <th>Details</th>
+                <th>User Role</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Just now</td>
+                <td><strong>SIGN_PRESCRIPTION</strong></td>
+                <td>Prescription digitally signed for Robert Vance (MRN-849201)</td>
+                <td>Dr. Elena Rostova, MD</td>
+                <td><span class="brand-badge" style="background:rgba(16,185,129,0.15); color:var(--primary);">Verified</span></td>
+              </tr>
+              <tr>
+                <td>10 mins ago</td>
+                <td><strong>AI_SOAP_GENERATION</strong></td>
+                <td>Gemini 2.5 Flash Lite generated Cardiology note (1.4s)</td>
+                <td>AI Engine</td>
+                <td><span class="brand-badge" style="background:rgba(6,182,212,0.15); color:var(--secondary);">Success</span></td>
+              </tr>
+              <tr>
+                <td>25 mins ago</td>
+                <td><strong>LOG_VITALS</strong></td>
+                <td>Vitals logged for Maya Lin: BP 102/64, SpO2 95%</td>
+                <td>Nurse Sarah Jenkins, RN</td>
+                <td><span class="brand-badge" style="background:rgba(99,102,241,0.15); color:var(--accent-indigo);">Recorded</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- ========================================== -->
+  <!-- MODALS                                     -->
+  <!-- ========================================== -->
+
+  <!-- FHIR R4 Bundle Modal -->
+  <div class="modal-backdrop" id="fhirModal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 class="card-title"><i data-lucide="share-2"></i> HL7 / FHIR R4 Interoperability Bundle</h3>
+        <button class="btn-icon close-modal-btn"><i data-lucide="x"></i></button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:0.8rem; color:var(--text-muted); margin-bottom:0.75rem;">
+          Standardized FHIR R4 Document Bundle containing Patient, Encounter, Condition (ICD-10), and MedicationRequest resources.
+        </p>
+        <pre class="json-code-box" id="fhirCodeBlock"></pre>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-outline" id="btnCopyFhir"><i data-lucide="copy"></i> Copy JSON</button>
+        <button class="btn-primary" id="btnDownloadFhir"><i data-lucide="download"></i> Download Bundle (.json)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings & Gemini API Config Modal -->
+  <div class="modal-backdrop" id="settingsModal">
+    <div class="modal-box" style="max-width:560px;">
+      <div class="modal-header">
+        <h3 class="card-title"><i data-lucide="settings"></i> AI Model & Gemini API Configuration</h3>
+        <button class="btn-icon close-modal-btn"><i data-lucide="x"></i></button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="form-label" for="modelSelect">Select Active AI Model</label>
+          <select class="form-control" id="modelSelect">
+            <option value="gemini-2.5-flash-lite" selected>gemini-2.5-flash-lite (Recommended for fast clinical summarization)</option>
+            <option value="gemini-2.5-flash">gemini-2.5-flash (Balanced multimodal performance)</option>
+            <option value="gemini-3.7-flash">gemini-3.7-flash (Advanced reasoning & complex differential diagnosis)</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="apiKeyInput">Google Gemini API Key</label>
+          <input type="password" class="form-control" id="apiKeyInput" placeholder="AIzaSy... (Leave empty to use built-in clinical engine)">
+          <span style="font-size:0.72rem; color:var(--text-dim); display:block; margin-top:0.3rem;">
+            Your key is used securely to call the official <code>google-genai</code> SDK.
+          </span>
+        </div>
+
+        <button class="btn-primary" id="btnTestApiKey" style="width:100%; justify-content:center; margin-top:0.5rem;">
+          <i data-lucide="sparkles"></i> Test & Save Live Key
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Register New Patient Modal -->
+  <div class="modal-backdrop" id="newPatientModal">
+    <div class="modal-box" style="max-width:640px;">
+      <div class="modal-header">
+        <h3 class="card-title"><i data-lucide="user-plus"></i> Register New Patient</h3>
+        <button class="btn-icon close-modal-btn"><i data-lucide="x"></i></button>
+      </div>
+      <form id="newPatientForm">
+        <div class="modal-body">
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.85rem;">
+            <div class="form-group">
+              <label class="form-label" for="newPatName">Full Name *</label>
+              <input type="text" class="form-control" id="newPatName" required placeholder="e.g. Jennifer Walsh">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="newPatMrn">MRN (Auto if empty)</label>
+              <input type="text" class="form-control" id="newPatMrn" placeholder="Auto-generated e.g. MRN-741920">
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:0.85rem;">
+            <div class="form-group">
+              <label class="form-label" for="newPatAge">Age *</label>
+              <input type="number" class="form-control" id="newPatAge" required min="0" max="130" placeholder="e.g. 48">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="newPatGender">Gender *</label>
+              <select class="form-control" id="newPatGender">
+                <option value="Female">Female</option>
+                <option value="Male">Male</option>
+                <option value="Non-binary">Non-binary</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="newPatBlood">Blood Group</label>
+              <select class="form-control" id="newPatBlood">
+                <option value="O+">O+</option>
+                <option value="O-">O-</option>
+                <option value="A+">A+</option>
+                <option value="A-">A-</option>
+                <option value="B+">B+</option>
+                <option value="B-">B-</option>
+                <option value="AB+">AB+</option>
+                <option value="AB-">AB-</option>
+              </select>
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.85rem;">
+            <div class="form-group">
+              <label class="form-label" for="newPatDob">Date of Birth</label>
+              <input type="date" class="form-control" id="newPatDob" value="1978-06-15">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="newPatPhone">Phone Number</label>
+              <input type="tel" class="form-control" id="newPatPhone" placeholder="+1 (555) 000-0000">
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="newPatAllergies">Known Allergies (Comma Separated)</label>
+            <input type="text" class="form-control" id="newPatAllergies" placeholder="e.g. Penicillin, Sulfa drugs, Latex (or leave empty for NKDA)">
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="newPatChronic">Chronic Conditions (Comma Separated)</label>
+            <input type="text" class="form-control" id="newPatChronic" placeholder="e.g. Hypertension, Type 2 Diabetes, Asthma">
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="newPatMeds">Current Medications (Comma Separated)</label>
+            <input type="text" class="form-control" id="newPatMeds" placeholder="e.g. Lisinopril 10mg PO Daily, Metformin 500mg BID">
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn-outline close-modal-btn">Cancel</button>
+          <button type="submit" class="btn-primary" id="btnSaveNewPatient">
+            <i data-lucide="check"></i> Save & Register Patient
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Past Encounter Full SOAP Note Modal -->
+  <div class="modal-backdrop" id="pastEncounterModal">
+    <div class="modal-box" style="max-width:760px;">
+      <div class="modal-header">
+        <div>
+          <h3 class="card-title" id="pastEncModalTitle"><i data-lucide="file-text"></i> Past Encounter Clinical Record</h3>
+          <p style="font-size:0.75rem; color:var(--text-muted); margin-top:0.2rem;" id="pastEncModalSubtitle">
+            Signed Consultation Details
+          </p>
+        </div>
+        <button class="btn-icon close-modal-btn"><i data-lucide="x"></i></button>
+      </div>
+      <div class="modal-body" id="pastEncModalBody">
+        <!-- Injected dynamically -->
+      </div>
+      <div class="modal-footer">
+        <button class="btn-outline close-modal-btn">Close</button>
+        <button class="btn-primary" id="btnLoadEncounterIntoDoctor"><i data-lucide="external-link"></i> Open In Doctor Console</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Clinical Record Modal (Conditions, Allergies, Meds) -->
+  <div class="modal-backdrop" id="addRecordModal">
+    <div class="modal-box" style="max-width:580px;">
+      <div class="modal-header">
+        <div>
+          <h3 class="card-title"><i data-lucide="plus-circle"></i> Append to Patient Chart</h3>
+          <p style="font-size:0.75rem; color:var(--text-muted); margin-top:0.2rem;" id="addRecordPatientName">
+            Select record type to add
+          </p>
+        </div>
+        <button class="btn-icon close-modal-btn"><i data-lucide="x"></i></button>
+      </div>
+      
+      <!-- Modal Tab Switcher -->
+      <div class="tab-navigation" style="margin-bottom:1rem;">
+        <button class="tab-btn active" data-rectab="condition" id="tabRecCondition">
+          <i data-lucide="activity-square"></i> Condition
+        </button>
+        <button class="tab-btn" data-rectab="allergy" id="tabRecAllergy">
+          <i data-lucide="shield-alert"></i> Allergy
+        </button>
+        <button class="tab-btn" data-rectab="medication" id="tabRecMed">
+          <i data-lucide="pill"></i> Medication
+        </button>
+      </div>
+
+      <!-- 1. Add Condition Form -->
+      <form id="addConditionForm" class="record-tab-form active">
+        <div class="modal-body">
+          <div class="form-group">
+            <label class="form-label" for="newCondName">Diagnosis / Condition Name *</label>
+            <input type="text" class="form-control" id="newCondName" placeholder="e.g. Chronic Kidney Disease, Atrial Fibrillation" required>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.85rem;">
+            <div class="form-group">
+              <label class="form-label" for="newCondIcd">ICD-10 Code</label>
+              <input type="text" class="form-control" id="newCondIcd" placeholder="e.g. N18.2, I48.91">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="newCondStatus">Clinical Status</label>
+              <select class="form-control" id="newCondStatus">
+                <option value="Active">Active</option>
+                <option value="Well-Controlled">Well-Controlled</option>
+                <option value="Monitoring">Monitoring</option>
+                <option value="In Remission">In Remission</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="newCondNotes">Clinical Progress Notes</label>
+            <textarea class="form-control" id="newCondNotes" rows="2" placeholder="Clinical justification, lab values, or staging notes..."></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn-outline close-modal-btn">Cancel</button>
+          <button type="submit" class="btn-primary"><i data-lucide="check"></i> Save Condition</button>
+        </div>
+      </form>
+
+      <!-- 2. Add Allergy Form -->
+      <form id="addAllergyForm" class="record-tab-form">
+        <div class="modal-body">
+          <div class="form-group">
+            <label class="form-label" for="newAllergyName">Allergen / Substance *</label>
+            <input type="text" class="form-control" id="newAllergyName" placeholder="e.g. Ciprofloxacin, Amoxicillin, Latex" required>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.85rem;">
+            <div class="form-group">
+              <label class="form-label" for="newAllergySeverity">Severity Level</label>
+              <select class="form-control" id="newAllergySeverity">
+                <option value="Mild">Mild (Nausea, localized itch)</option>
+                <option value="Moderate" selected>Moderate (Hives, generalized rash)</option>
+                <option value="Severe">Severe (Angioedema, wheezing)</option>
+                <option value="Life-Threatening / Anaphylaxis">Life-Threatening / Anaphylaxis</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="newAllergyReaction">Observed Reaction</label>
+              <input type="text" class="form-control" id="newAllergyReaction" placeholder="e.g. Urticaria, facial edema">
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn-outline close-modal-btn">Cancel</button>
+          <button type="submit" class="btn-primary"><i data-lucide="check"></i> Save Allergy</button>
+        </div>
+      </form>
+
+      <!-- 3. Add Medication Form -->
+      <form id="addMedicationForm" class="record-tab-form">
+        <div class="modal-body">
+          <div class="form-group">
+            <label class="form-label" for="newMedName">Medication Name *</label>
+            <input type="text" class="form-control" id="newMedName" placeholder="e.g. Amlodipine, Rosuvastatin" required>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.85rem;">
+            <div class="form-group">
+              <label class="form-label" for="newMedDosage">Dosage *</label>
+              <input type="text" class="form-control" id="newMedDosage" placeholder="e.g. 5mg, 100mg" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="newMedRoute">Route</label>
+              <select class="form-control" id="newMedRoute">
+                <option value="Oral">Oral</option>
+                <option value="Inhalation">Inhalation</option>
+                <option value="Subcutaneous">Subcutaneous</option>
+                <option value="Topical">Topical</option>
+                <option value="Intramuscular">Intramuscular</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="newMedFreq">Frequency & Schedule</label>
+            <input type="text" class="form-control" id="newMedFreq" placeholder="e.g. Once daily in the morning, BID with meals">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn-outline close-modal-btn">Cancel</button>
+          <button type="submit" class="btn-primary"><i data-lucide="check"></i> Save Medication</button>
+        </div>
+      </form>
+
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div id="toastContainer"></div>
+
+  <!-- Scripts -->
+  <script src="/static/js/app.js"></script>
+  <script>
+    // Initialize Lucide Icons
+    if (window.lucide) lucide.createIcons();
+  </script>
+</body>
+</html>

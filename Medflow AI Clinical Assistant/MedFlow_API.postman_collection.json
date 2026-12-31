@@ -1,0 +1,253 @@
+{
+  "info": {
+    "_postman_id": "9b12e34f-89c2-4a0b-9df0-medflow0001",
+    "name": "MedFlow AI Clinical Assistant API",
+    "description": "Comprehensive REST API collection for MedFlow – AI Clinical Documentation Assistant. Tests doctor-patient transcript processing, Gemini 2.5 Flash Lite clinical summarization, SOAP notes, ICD-10 coding, digital prescriptions, and FHIR R4 exports.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8000",
+      "type": "string"
+    },
+    {
+      "key": "encounterId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "patientId",
+      "value": "pat-001",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. System & Health",
+      "item": [
+        {
+          "name": "Health Check & AI Status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "health"]
+            },
+            "description": "Check API health, version, and Gemini 2.5 Flash Lite readiness status."
+          }
+        },
+        {
+          "name": "List Medical Specialties & Templates",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/specialties",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "specialties"]
+            },
+            "description": "Get available clinical specialties with pre-configured conversation templates."
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Patients & Triage",
+      "item": [
+        {
+          "name": "Get All Patients",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/patients",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "patients"]
+            },
+            "description": "Retrieve list of all active patients with medical histories and allergy profiles."
+          }
+        },
+        {
+          "name": "Get Single Patient Detail",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/patients/{{patientId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "patients", "{{patientId}}"]
+            },
+            "description": "Retrieve full profile, chronic conditions, and allergy warnings for a single patient."
+          }
+        },
+        {
+          "name": "Nurse Logs Triage Vitals",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"pat-001\",\n  \"vitals\": {\n    \"bp_systolic\": 144,\n    \"bp_diastolic\": 90,\n    \"heart_rate\": 80,\n    \"respiratory_rate\": 16,\n    \"spo2\": 98.5,\n    \"temperature_c\": 36.8,\n    \"bmi\": 28.2,\n    \"pain_score\": 2,\n    \"triage_notes\": \"Patient reports intermittent central chest pressure on exertion.\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/vitals",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "vitals"]
+            },
+            "description": "Nurse triage endpoint to record objective biometric vitals before physician consultation."
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Encounters & AI Clinical Documentation",
+      "item": [
+        {
+          "name": "Generate Clinical Documentation (Gemini 2.5 Flash Lite)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var jsonData = pm.response.json();",
+                  "if (jsonData.id) {",
+                  "    pm.collectionVariables.set('encounterId', jsonData.id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"pat-001\",\n  \"specialty\": \"Cardiology\",\n  \"conversation_text\": \"[00:00] Doctor: Good morning, Robert. How have you been feeling?\\n[00:08] Patient: Doctor, whenever I climb stairs or carry groceries, I get dull chest tightness radiating to my left shoulder. It lasts 3-5 minutes and eases when I rest.\\n[00:30] Doctor: Any shortness of breath or dizziness?\\n[00:35] Patient: Mild breathlessness, no dizziness.\\n[00:45] Doctor: Your BP is 146/92 today. Lungs clear, regular heart rate. We will step up your Lisinopril to 20mg, add Metoprolol 25mg daily, and give you Sublingual Nitroglycerin spray for acute chest tightness. We will also order a nuclear stress test next week.\",\n  \"vitals\": {\n    \"bp_systolic\": 146,\n    \"bp_diastolic\": 92,\n    \"heart_rate\": 82,\n    \"spo2\": 98.0,\n    \"temperature_c\": 36.7,\n    \"bmi\": 28.4,\n    \"pain_score\": 2\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/generate-documentation",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "generate-documentation"]
+            },
+            "description": "Orchestrates Gemini 2.5 Flash Lite prompt to parse dialogue, generate SOAP note, extract ICD-10 codes, and formulate prescriptions."
+          }
+        },
+        {
+          "name": "Get All Encounters",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/encounters",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "encounters"]
+            },
+            "description": "List all active, pending-review, and signed clinical encounters."
+          }
+        },
+        {
+          "name": "Get Single Encounter",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/encounters/{{encounterId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "encounters", "{{encounterId}}"]
+            },
+            "description": "Retrieve the complete encounter bundle including transcript, SOAP note, and prescription."
+          }
+        },
+        {
+          "name": "Update SOAP Note (Physician Edit)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"assessment\": {\n    \"primary_diagnosis\": \"Exertional Angina Pectoris (CCS Class II) - Optimized Plan\",\n    \"secondary_diagnoses\": [\"Essential Hypertension\"],\n    \"differential_diagnoses\": [\"Gastroesophageal Reflux Disease (GERD)\"],\n    \"clinical_reasoning\": \"Clinical presentation is classic for exertional ischemia; physician verified.\",\n    \"risk_stratification\": \"Moderate Cardiovascular Risk\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/encounters/{{encounterId}}/soap",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "encounters", "{{encounterId}}", "soap"]
+            },
+            "description": "Allows attending physician to refine and edit AI-generated SOAP notes before finalizing."
+          }
+        },
+        {
+          "name": "Digitally Sign Prescription",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"doctor_name\": \"Dr. Elena Rostova, MD\",\n  \"doctor_license\": \"MD-948210-CA\",\n  \"pin_or_signature\": \"SIG-E-ROSTOVA-2026\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/encounters/{{encounterId}}/prescriptions/sign",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "encounters", "{{encounterId}}", "prescriptions", "sign"]
+            },
+            "description": "Physician digital sign-off with cryptographic signature hash, locking the prescription for pharmacy fulfillment."
+          }
+        },
+        {
+          "name": "Export FHIR R4 Bundle",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/encounters/{{encounterId}}/fhir",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "encounters", "{{encounterId}}", "fhir"]
+            },
+            "description": "Exports the entire clinical encounter as an HL7 / FHIR R4 interoperable JSON bundle containing Patient, Encounter, Observation, Condition, and MedicationRequest resources."
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Analytics & Reporting",
+      "item": [
+        {
+          "name": "Get Clinic Analytics & Metrics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/analytics",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "analytics"]
+            },
+            "description": "Administrator metrics covering physician documentation time saved, specialty distribution, and ICD-10 compliance rates."
+          }
+        }
+      ]
+    }
+  ]
+}
